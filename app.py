@@ -1,3 +1,4 @@
+import re
 import streamlit as st
 import pandas as pd
 import networkx as nx
@@ -208,7 +209,10 @@ CANCER_KEYWORDS = [
     "gastric",
     "colorectal",
     "prostate",
-    "breast"
+    "breast",
+    "carcinoma",
+    "sarcoma",
+    "myeloma"
 ]
 
 
@@ -313,7 +317,7 @@ def resolve_targets(text, lookup):
         name = re.sub(r"\s*\([^)]*\)", "", token).strip()
         candidate = TARGET_ALIASES.get(name.casefold(), name)
         # Family/complex names must not be collapsed to an arbitrary catalog alias.
-        ambiguous = {"nf-kappab", "nf-kappab", "nf-kb", "nf-κb", "ampk", "akt", "pi3k",
+        ambiguous = {"nf-kappab", "nf-kb", "nf-κb", "ampk", "akt", "pi3k",
                      "hsp90", "hsp70", "pfk1", "dnmts", "vegfr", "acc", "acat",
                      "sod", "hdacs", "beta-tubulin", "dna topoisomerase ii"}
         matches = set() if name.casefold() in ambiguous else lookup.get(candidate.casefold(), set())
@@ -528,8 +532,33 @@ selected_pathways = (
 # -----------------------------------------------------
 
 target_tables = {}
-include_pending = st.sidebar.checkbox("Include mapped associations awaiting cancer-evidence review", value=False,
+PATHWAY_MODE = "Pathway level: genes in the compound's KEGG pathways"
+TARGET_MODE = "Target level: reported molecular targets only"
+np_mode = st.sidebar.radio("Natural product analysis", [PATHWAY_MODE, TARGET_MODE],
+    help="Pathway level uses the KEGG pathway IDs listed for each compound in the dataset "
+         "(what Dr. Crasto's sheet provides). Target level uses only the named targets, "
+         "which is narrower but closer to the compound's direct action.")
+compound_pathway_ids = {c: re.findall(r"hsa\d{5}", natural_records[c]["KEGG_Pathway_ID"])
+                        for c in natural_records}
+include_pending = np_mode == TARGET_MODE and st.sidebar.checkbox("Include mapped associations awaiting cancer-evidence review", value=False,
     help="Default comparisons use only currently reviewed cancer-cell associations. This is not clinical validation.")
+pid_to_name = {pid: name for name, pid in all_paths.items()}
+with st.expander(f"All {len(natural_records)} natural products: KEGG pathway overview", expanded=False):
+    rows = [{"Compound": c, "Pathway category": natural_records[c]["Pathway_Category"],
+             "KEGG pathway": pid, "Pathway name": pid_to_name.get(pid, "Not found in KEGG human list")}
+            for c, pids in compound_pathway_ids.items() for pid in pids]
+    overview_df = pd.DataFrame(rows)
+    freq_df = (overview_df.groupby(["KEGG pathway", "Pathway name"])["Compound"]
+               .agg(Compounds=lambda x: ", ".join(sorted(x)), Count="count")
+               .reset_index().sort_values("Count", ascending=False))
+    st.write(f"{freq_df.shape[0]} distinct KEGG pathways across {len(natural_records)} compounds, "
+             "ranked by how many compounds list them.")
+    st.dataframe(freq_df, width="stretch", hide_index=True)
+    st.download_button("Download pathway frequency table", freq_df.to_csv(index=False).encode(),
+                       "natural_product_pathway_frequency.csv", "text/csv")
+    st.download_button("Download compound-to-pathway list", overview_df.to_csv(index=False).encode(),
+                       "natural_product_pathways.csv", "text/csv")
+
 if sel_natural:
     st.header("Natural compound details")
     st.caption("Reported associations from the supplied dataset, with a limited Curcumin evidence audit. "
@@ -552,10 +581,10 @@ if sel_natural:
                         "The checked ACLY study concerns fatty liver disease; the anticancer ACLY claim remains unestablished. "
                         "These studies do not establish oral treatment effectiveness or melanoma-specific activity.")
             st.write("Reported pathway category:", record["Pathway_Category"])
-            for pid in __import__("re").findall(r"hsa\d{5}", record["KEGG_Pathway_ID"]):
+            for pid in re.findall(r"hsa\d{5}", record["KEGG_Pathway_ID"]):
                 st.markdown(f"Associated pathway: [{pid}](https://www.kegg.jp/pathway/{pid})")
             display_targets = pd.DataFrame(target_tables[compound]).drop(columns=["Eligible"])
-            st.dataframe(display_targets, use_container_width=True)
+            st.dataframe(display_targets, width="stretch")
             for evidence in target_tables[compound]:
                 if evidence["Reference"]:
                     st.markdown(f"{evidence['Reported target']}: [supporting source]({evidence['Reference']}) — {evidence['Evidence status']}")
@@ -597,6 +626,12 @@ if selected_pathways:
 
                 for pathway in dict.fromkeys(sel_cancer + sel_chemo)
             }
+            compound_pids = []
+            if np_mode == PATHWAY_MODE:
+                compound_pids = list(dict.fromkeys(
+                    pid for c in sel_natural for pid in compound_pathway_ids[c]))
+            pid_futures = {executor.submit(get_genes_from_pathway, pid): pid
+                           for pid in compound_pids}
 
             for future in concurrent.futures.as_completed(
                 future_to_pathway
@@ -610,29 +645,44 @@ if selected_pathways:
                     st.error(f"Pathway data unavailable: {exc}. Comparison stopped to avoid misleading zero overlaps.")
                     st.stop()
 
+            pid_genes = {}
+            for future in concurrent.futures.as_completed(pid_futures):
+                try:
+                    pid_genes[pid_futures[future]] = future.result()
+                except Exception as exc:
+                    st.error(f"Compound pathway data unavailable: {exc}.")
+                    st.stop()
+
 
     for compound in sel_natural:
-        p2g[compound] = {row["Gene"] for row in target_tables[compound]
-                         if row["Gene"] and (include_pending or row["Eligible"])}
-        if not p2g[compound]:
+        if np_mode == PATHWAY_MODE:
+            p2g[compound] = set().union(*(pid_genes.get(pid, set())
+                                          for pid in compound_pathway_ids[compound]))
+        else:
+            p2g[compound] = {row["Gene"] for row in target_tables[compound]
+                             if row["Gene"] and (include_pending or row["Eligible"])}
+        if not p2g[compound] and np_mode == TARGET_MODE:
             st.warning(f"{compound}: no eligible resolved targets under the current evidence filter. "
                        "An empty comparison does not establish absence of biological overlap.")
 
     if sel_natural:
-        st.header("Compound targets shared with cancer pathways")
+        st.header("Compound pathway genes shared with cancer pathways" if np_mode == PATHWAY_MODE
+                  else "Compound targets shared with cancer pathways")
         comparison = []
         for compound in sel_natural:
             for cancer in sel_cancer:
                 shared = sorted(p2g[compound] & p2g.get(cancer, set()))
                 comparison.append({"Compound": compound, "Cancer pathway": cancer,
-                    "Matched reported targets": len(p2g[compound]), "Shared target count": len(shared) if p2g[compound] else None,
+                    "Compound genes": len(p2g[compound]), "Shared gene count": len(shared),
                     "Shared genes": ", ".join(shared),
-                    "Status": ("No eligible targets; overlap unavailable" if not p2g[compound]
+                    "Status": ("Genes from the compound's listed KEGG pathways (pathway-level, not direct targets)"
+                               if np_mode == PATHWAY_MODE
+                               else "No eligible targets; overlap unavailable" if not p2g[compound]
                                else "Descriptive overlap; pending associations included" if include_pending
                                else "Descriptive overlap of reviewed cell-study associations; cancer contexts may differ")})
         if comparison:
             comparison_df = pd.DataFrame(comparison)
-            st.dataframe(comparison_df, use_container_width=True)
+            st.dataframe(comparison_df, width="stretch")
             st.download_button("Download compound–cancer overlaps", comparison_df.to_csv(index=False).encode(),
                                "compound_cancer_overlaps.csv", "text/csv")
         else:
@@ -1061,7 +1111,7 @@ if selected_pathways:
 
     st.plotly_chart(
         fig,
-        use_container_width=True
+        width="stretch"
     )
 
 
