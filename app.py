@@ -10,10 +10,6 @@ import base64
 from pathlib import Path
 
 
-# -----------------------------------------------------
-# 1. PAGE CONFIGURATION
-# -----------------------------------------------------
-
 st.set_page_config(
     page_title="OncoNet Explorer",
     layout="wide"
@@ -25,10 +21,6 @@ st.write(
     "and pharmaceutical pathway-gene associations."
 )
 
-
-# -----------------------------------------------------
-# 2. ICON & KEGG UTILITIES
-# -----------------------------------------------------
 
 ICON_NAMES = [
     "Gene Cards",
@@ -191,10 +183,6 @@ def generate_icon_links(gene_name: str):
     return html
 
 
-# -----------------------------------------------------
-# 3. SIDEBAR
-# -----------------------------------------------------
-
 all_paths = get_all_kegg_pathways()
 
 st.sidebar.header("Select Pathways for Comparison")
@@ -256,8 +244,6 @@ CHEMOTHERAPY_PATHWAYS = {
 }
 
 
-# Dataset supplied by Dr. Crasto. Associations are not individually verified.
-# Embedded so app.py remains runnable without a separate CSV file.
 NATURAL_PRODUCTS_CSV = 'Compound,Chemical_Class,Source_Organism,Kingdom_Domain,Pathway_Category,Primary_Molecular_Targets,KEGG_Pathway_ID,Mechanism_of_Action\nPhloretin,Dihydrochalcone (Flavonoid),Malus domestica (Apple),Plantae,Aerobic Glycolysis & Glucose Transport,"GLUT1, GLUT2 (via HNF6 downregulation)",hsa04931 / hsa00010,"Inhibits glucose transporters GLUT1/2, blocking glucose influx and triggering p53-mediated cell cycle arrest"\nGenistein,Isoflavone,Glycine max (Soybean),Plantae,Aerobic Glycolysis & Glucose Transport,"GLUT1, HK2, HIF-1alpha, Tyrosine kinases",hsa00010 / hsa04066,"Suppresses HIF-1alpha to downregulate GLUT1 and HK2, reducing glucose trapping and metastasis"\nCurcumin,Curcuminoid (Diarylheptanoid),Curcuma longa (Turmeric),Plantae,Aerobic Glycolysis & Lipogenesis,"HK2, ACLY, FASN, NF-kappaB, STAT3",hsa00010 / hsa00061,Detaches HK2 from outer mitochondrial membrane; inhibits ACLY and FASN to block de novo lipogenesis\nEpigallocatechin gallate (EGCG),Flavan-3-ol (Catechin),Camellia sinensis (Green tea),Plantae,Aerobic Glycolysis & Glucose Transport,"HK2, PFK1, DNMTs, VEGFR",hsa00010 / hsa05200,"Disrupts HK2-VDAC mitochondrial binding and inhibits PFK1, impairing glycolytic ATP generation"\nOleanolic Acid,Pentacyclic triterpenoid,Olea europaea (Olive leaves),Plantae,Aerobic Glycolysis & Glucose Transport,"HK2, PFK1, HIF-1alpha, AMPK",hsa00010 / hsa04066,Suppresses glycolytic flux and lactate production via HIF-1alpha downregulation and AMPK activation\nShikonin,Naphthoquinone,Lithospermum erythrorhizon,Plantae,Aerobic Glycolysis & Glucose Transport,PKM2 (Pyruvate kinase M2),hsa00010 / hsa05230,"Selectively inhibits PKM2 catalytic activity without affecting PKM1, starving tumor cells of ATP"\nLapachol,Naphthoquinone,Handroanthus impetiginosus (Lapacho tree),Plantae,Aerobic Glycolysis & Glucose Transport,"PKM2, Mitochondrial ETC",hsa00010 / hsa05230,Inhibits PKM2 and sensitizes cancer cells to mitochondrial uncoupling and ATP depletion\nGossypol,Polyphenolic binaphthyl dialdehyde,Gossypium spp. (Cottonseed),Plantae,Aerobic Glycolysis & Glucose Transport,"LDHA (Lactate dehydrogenase A), Bcl-2/Bcl-xL",hsa00010 / hsa00620,"Competitively inhibits NADH binding to LDHA, blocking lactate production and NAD+ regeneration"\nAstragaloside IV,Cycloartane-type triterpene glycoside,Astragalus membranaceus,Plantae,Aerobic Glycolysis & Glucose Transport,"c-Myc, GLUT1, HK2, LDHA",hsa05230,Downregulates c-Myc-driven transcription of core glycolytic transporters and enzymes\nWogonin,O-methylated flavone,Scutellaria baicalensis (Baikal skullcap),Plantae,Aerobic Glycolysis & Glucose Transport,"HK2, PDHK1, LDHA, p53",hsa00010 / hsa04115,Inhibits glycolysis via p53-dependent suppression of HK2 and PDHK1\nQuercetin,Flavonol,Allium cepa / Capparis spinosa,Plantae,Aerobic Glycolysis & Glucose Transport,"GLUT1, MCT1/4 (Monocarboxylate transporters), PKM2",hsa00010 / hsa05230,"Blocks glucose import and lactate export (MCT1/4), causing intracellular acidification"\nSilibinin (Silybin),Flavonolignan,Silybum marianum (Milk thistle),Plantae,Aerobic Glycolysis & Glucose Transport,"GLUT1, GLUT4, HIF-1alpha, STAT3",hsa04066 / hsa05230,Directly binds and blocks GLUT transporters and suppresses HIF-1alpha translation\nBerberine,Isoquinoline alkaloid,Coptis chinensis / Berberis vulgaris,Plantae,Lipid & Cholesterol Metabolism,"ACLY (ATP citrate lyase), AMPK, Complex I",hsa00020 / hsa04152,"Inhibits Mitochondrial Complex I and ACLY, depleting cytosolic acetyl-CoA and activating AMPK"\nLuteolin,Flavone,Apium graveolens / Petroselinum crispum,Plantae,Lipid & Cholesterol Metabolism,"FASN (Fatty acid synthase), ACC",hsa00061,"Inhibits beta-ketoacyl reductase domain of FASN, halting de novo palmitate synthesis"\n4-Methylumbelliferone,Coumarin,Apiaceae / Realgar-Coptis formulations,Plantae,Lipid & Cholesterol Metabolism,"FASN, HAS2, HAS3",hsa00061 / hsa00520,Dual inhibitor of de novo lipogenesis and UDP-glucuronic acid-dependent hyaluronan synthesis\nResveratrol,Stilbenoid,Vitis vinifera (Grapes),Plantae,Lipid & Cholesterol Metabolism,"SREBP-1c, FASN, SIRT1, AMPK",hsa04152 / hsa00061,Activates SIRT1/AMPK to suppress SREBP-1c proteolytic maturation and fatty acid synthesis\nNaringenin,Flavanone,Citrus spp.,Plantae,Lipid & Cholesterol Metabolism,"ACAT, HMG-CoA reductase, LXRalpha",hsa00100 / hsa04979,"Inhibits cholesterol esterification and promotes cholesterol efflux, disrupting oncogenic lipid rafts"\nCerulenin,Epoxy-carboxamide polyketide,Cephalosporium caerulens (Fungus),Fungi,Lipid & Cholesterol Metabolism,FASN (Beta-ketoacyl-ACP synthase domain),hsa00061,"Irreversibly alkylates the active-site cysteine of FASN, inducing malonyl-CoA accumulation and apoptosis"\nBetulin,Lupane-type triterpenoid,Betula spp. (Birch bark),Plantae,Lipid & Cholesterol Metabolism,SCAP / SREBP-1 & SREBP-2,hsa00061 / hsa00100,"Binds SCAP to retain SREBPs in the ER, blocking both fatty acid and cholesterol biosynthesis"\nLobetyolin,Polyacetylene glycoside,Codonopsis pilosula,Plantae,Amino Acid & Nucleotide Metabolism,ASCT2 (SLC1A5 glutamine transporter),hsa05230 / hsa00250,"Downregulates ASCT2, starving glutamine-addicted tumors of anaplerotic carbon and nitrogen"\nMorin,Flavonol,Maclura pomifera (Osage orange),Plantae,Amino Acid & Nucleotide Metabolism,"beta-catenin, c-Myc, GLS1",hsa05230 / hsa04310,Suppresses Wnt/beta-catenin and c-Myc signaling to co-inhibit glycolysis and glutaminolysis\nEsculetin,Dihydroxycoumarin,Fraxinus spp. (Ash tree),Plantae,Amino Acid & Nucleotide Metabolism,"beta-catenin, c-Myc, GLS1",hsa05230 / hsa04310,Disrupts c-Myc-mediated glutaminolysis and TCA cycle anaplerosis\n"3,3\'-Diindolylmethane (DIM)",Indole alkaloid derivative,Brassica spp. (Cruciferous vegetables),Plantae,Amino Acid & Nucleotide Metabolism,DHODH (Dihydroorotate dehydrogenase),hsa00240,"Inhibits mitochondrial DHODH, halting de novo pyrimidine synthesis and depleting UTP/CTP"\nRabdosianone I,ent-Kaurane diterpenoid,Isodon japonicus,Plantae,Amino Acid & Nucleotide Metabolism,"Thymidylate synthase (TS), ANT2, PHB2",hsa00240 / hsa00670,Promotes proteasomal degradation of thymidylate synthase and impairs mitochondrial ADP/ATP exchange\nHonokiol,Biphenolic lignan,Houpoea officinalis (Magnolia bark),Plantae,Amino Acid & Nucleotide Metabolism,"IDO1 / Tryptophan pathway, PPP, SIRT3",hsa00380 / hsa00030,"Activates mitochondrial SIRT3, suppresses pentose phosphate pathway flux, and blocks kynurenine immunosuppression"\n6-Diazo-5-oxo-L-norleucine (DON),Diazo amino acid analog,Streptomyces spp.,Bacteria,Amino Acid & Nucleotide Metabolism,"Glutaminase (GLS1/2), Amidotransferases",hsa00250 / hsa00230,Glutamine antagonist that irreversibly inhibits glutaminase and glutamine-utilizing purine/pyrimidine enzymes\nAzaserine,Diazoacetyl-L-serine,Streptomyces fragilis,Bacteria,Amino Acid & Nucleotide Metabolism,FGAR amidotransferase (Purine biosynthesis),hsa00230,Competitive glutamine antagonist blocking de novo purine nucleotide biosynthesis\nRhein,Anthraquinone,Rheum palmatum (Rhubarb),Plantae,"Mitochondrial OXPHOS, Redox & Ferroptosis","PDK1/2–PDH axis, Mitochondrial membrane potential",hsa00620 / hsa00190,"Inhibits PDK1/2 to reactivate PDH, forcing oxidative stress and cytochrome c-mediated apoptosis"\nBetulinic Acid,Lupane-type pentacyclic triterpenoid,Betula spp. (White birch bark),Plantae,"Mitochondrial OXPHOS, Redox & Ferroptosis","PDK–PDH axis, Mitochondrial PT pore",hsa00190 / hsa04210,Directly triggers mitochondrial membrane permeabilization and intrinsic apoptosis independent of p53\nGinsenoside Compound K,Dammarane-type triterpene saponin,Panax ginseng (intestinal metabolite),Plantae,"Mitochondrial OXPHOS, Redox & Ferroptosis","Mitochondrial ETC, SOD, Catalase",hsa00190 / hsa04210,Induces mitochondrial ROS burst exceeding endogenous antioxidant capacity\nArtemisinin / Dihydroartemisinin,Sesquiterpene lactone (Endoperoxide),Artemisia annua (Sweet wormwood),Plantae,"Mitochondrial OXPHOS, Redox & Ferroptosis","Intracellular Fe2+, GPX4, System Xc-, Akt/mTOR",hsa04216 / hsa04150,"Iron-dependent cleavage of endoperoxide bridge generates lipid peroxides, triggering ferroptosis"\nGliotoxin,Epipolythiodioxopiperazine (Mycotoxin),Trichoderma spp. / Marine fungi,Fungi,"Mitochondrial OXPHOS, Redox & Ferroptosis","HSP70–AR–MBOAT2 axis, GPX4",hsa04216,"Inhibits GPX4 and phospholipid remodeling, inducing lethal ferroptosis"\nPiperlongumine,Alkaloid amide,Piper longum (Long pepper),Plantae,"Mitochondrial OXPHOS, Redox & Ferroptosis","GSTP1 (Glutathione S-transferase Pi 1), TrxR1",hsa00480,"Depletes intracellular glutathione (GSH) and inhibits TrxR1, selectively elevating ROS in transformed cells"\nParthenolide,Germacranolide sesquiterpene lactone,Tanacetum parthenium (Feverfew),Plantae,"Mitochondrial OXPHOS, Redox & Ferroptosis","GSH depletion, IKKbeta / NF-kappaB, STAT3",hsa00480 / hsa04064,"Michael acceptor moiety covalently modifies thiol groups on GSH and IKKbeta, inducing oxidative apoptosis"\nWithaferin A,Withanolide (Steroidal lactone),Withania somnifera (Ashwagandha),Plantae,"Mitochondrial OXPHOS, Redox & Ferroptosis","KEAP1/Nrf2, GPX4, HSP90, Vimentin",hsa04216 / hsa04141,Inactivates GPX4 and targets KEAP1 to induce non-canonical ferroptosis and proteotoxic stress\nRotenone,Isoflavonoid (Rotenoid),Derris / Lonchocarpus spp.,Plantae,"Mitochondrial OXPHOS, Redox & Ferroptosis",Mitochondrial Complex I (NADH:ubiquinone oxidoreductase),hsa00190,"Blocks electron transfer from iron-sulfur centers in Complex I to ubiquinone, halting OXPHOS ATP"\nOligomycin A,Macrolide,Streptomyces diastatochromogenes,Bacteria,"Mitochondrial OXPHOS, Redox & Ferroptosis",ATP Synthase (Complex V Fo subunit),hsa00190,"Blocks the proton channel of ATP synthase, inhibiting mitochondrial oxidative phosphorylation"\nTanshinone I / IIA,Abietane diterpenoid quinone,Salvia miltiorrhiza (Danshen),Plantae,Master Metabolic Signaling Hubs,"PI3K, Akt, mTORC1, STAT3",hsa04151 / hsa04150,"Inhibits PI3K/Akt/mTORC1 phosphorylation, shutting down anabolic translation and survival signaling"\nHalofuginone,Quinazolinone alkaloid derivative,Dichroa febrifuga,Plantae,Master Metabolic Signaling Hubs,"EPRS (Prolyl-tRNA synthetase), GCN2, Akt/mTORC1",hsa00970 / hsa04150,Inhibits EPRS to trigger GCN2-mediated amino acid starvation response and mTORC1 suppression\nCapsaicin,Capsaicinoid (Vanilloid alkaloid),Capsicum annuum (Chili pepper),Plantae,Master Metabolic Signaling Hubs,"NF-kappaB, STAT3, TRPV1, Complex I/III",hsa04064 / hsa04630,Blocks NF-kappaB/STAT3 transcriptional activation and disrupts mitochondrial electron transport\nSulforaphane,Isothiocyanate,Brassica oleracea (Broccoli sprouts),Plantae,Master Metabolic Signaling Hubs,"HDACs, DNMTs, KEAP1/Nrf2, PKM2",hsa05202 / hsa04141,Inhibits HDACs/DNMTs to reactivate tumor-suppressor genes and modulates Nrf2 antioxidant response\nRapamycin (Sirolimus),Macrolide lactone,Streptomyces hygroscopicus,Bacteria,Master Metabolic Signaling Hubs,FKBP12–mTORC1 complex,hsa04150 / hsa04140,"Allosterically inhibits mTORC1, halting cap-dependent translation, lipogenesis, and inducing autophagy"\nWortmannin,Furanosteroid metabolite,Penicillium funiculosum,Fungi,Master Metabolic Signaling Hubs,PI3K (Phosphoinositide 3-kinase catalytic subunit p110),hsa04151,"Covalent, irreversible inhibitor of PI3K, blocking downstream Akt/mTOR metabolic signaling"\nTrichostatin A (TSA),Hydroxamic acid,Streptomyces hygroscopicus,Bacteria,Master Metabolic Signaling Hubs,Class I & II Histone Deacetylases (HDACs),hsa05202,"Chelates catalytic zinc ion in HDACs, reversing epigenetic silencing of cell-cycle and metabolic regulators"\nRomidepsin (FK228),Bicyclic depsipeptide,Chromobacterium violaceum,Bacteria,Master Metabolic Signaling Hubs,"Class I HDACs (HDAC1, HDAC2)",hsa05202,Prodrug reduced intracellularly to release a zinc-binding thiol that inhibits Class I HDACs\nPaclitaxel (Taxol),Diterpenoid taxane,Taxus brevifolia (Pacific yew),Plantae,Cytoskeletal & Mitotic Dynamics,Beta-tubulin,hsa04110 / hsa04540,"Binds beta-tubulin lumen to hyper-stabilize microtubules, preventing depolymerization and arresting mitosis"\nVinblastine & Vincristine,Bis-indole (Vinca) alkaloids,Catharanthus roseus (Madagascar periwinkle),Plantae,Cytoskeletal & Mitotic Dynamics,Alpha/Beta-tubulin heterodimers,hsa04110 / hsa04540,"Binds vinca domain on tubulin to inhibit microtubule polymerization, collapsing mitotic spindles"\nEribulin Mesylate,Macrocyclic ketone (Halichondrin B analog),Halichondria okadai (Marine sponge),Animalia (Porifera),Cytoskeletal & Mitotic Dynamics,Microtubule plus-ends (Beta-tubulin),hsa04110,"Inhibits microtubule growth phase without affecting shortening, sequestering tubulin into non-productive aggregates"\nColchicine,Tropolone alkaloid,Colchicum autumnale (Autumn crocus),Plantae,Cytoskeletal & Mitotic Dynamics,Beta-tubulin (Colchicine-binding site),hsa04110,"Binds soluble tubulin dimers to induce curved conformation, blocking microtubule assembly"\nEpothilone B (Ixabepilone),16-membered macrolide,Sorangium cellulosum (Myxobacterium),Bacteria,Cytoskeletal & Mitotic Dynamics,Beta-tubulin (Taxane pocket),hsa04110,Stabilizes microtubules similarly to paclitaxel while retaining activity in P-glycoprotein-overexpressing tumors\nCamptothecin,Pentacyclic quinoline alkaloid,Camptotheca acuminata (Happy tree),Plantae,DNA Topology & Replication Stress,DNA Topoisomerase I,hsa03030 / hsa03440,"Stabilizes covalent Topo I-DNA cleavage complexes, causing lethal double-strand breaks during S-phase"\nEtoposide & Teniposide,Podophyllotoxin lignan glycosides,Podophyllum peltatum (Mayapple),Plantae,DNA Topology & Replication Stress,DNA Topoisomerase II,hsa03030 / hsa03440,"Forms ternary complex with Topo II and DNA, preventing religation of cleaved DNA strands"\nDoxorubicin & Daunorubicin,Anthracycline polyketides,Streptomyces peucetius,Bacteria,DNA Topology & Replication Stress,"DNA intercalation, Topoisomerase II, Iron-mediated ROS",hsa03440 / hsa04210,"Intercalates between DNA base pairs, poisons Topo II, and generates cardiotoxic/cytotoxic semiquinone radicals"\nTrabectedin (Yondelis),Tetrahydroisoquinoline alkaloid,Ecteinascidia turbinata (Marine tunicate),Animalia (Chordata),DNA Topology & Replication Stress,"DNA minor groove (N2 of guanine), TC-NER machinery",hsa03420,"Alkylates guanine N2 in the DNA minor groove, trapping transcription-coupled nucleotide excision repair complexes"\nBleomycin,Glycopeptide antibiotic,Streptomyces verticillus,Bacteria,DNA Topology & Replication Stress,DNA (Fe2+/O2-dependent strand scission),hsa03450 / hsa04115,Chelates Fe(II) and reduces molecular oxygen to cleave DNA phosphodiester bonds\nMitomycin C,Mitomycin quinone,Streptomyces caespitosus,Bacteria,DNA Topology & Replication Stress,DNA (GpC inter-strand cross-linking),hsa03460,Bioreductively activated under hypoxia to form covalent inter-strand DNA cross-links\nActinomycin D (Dactinomycin),Chromopeptide lactone,Streptomyces parvulus,Bacteria,DNA Topology & Replication Stress,"DNA (GC-rich transcription initiation complexes), RNA Polymerase",hsa03020,"Intercalates into GC-rich DNA duplexes, blocking RNA polymerase elongation"\nSalinosporamide A (Marizomib),Beta-lactone-gamma-lactam,Salinispora tropica (Marine actinomycete),Bacteria,Proteostasis & Translation,"20S Proteasome (beta1, beta2, beta5 catalytic subunits)",hsa03050,Irreversibly acylates the N-terminal threonine of all three 20S proteasome proteolytic subunits\nHomoharringtonine (Omacetaxine),Cephalotaxine alkaloid ester,Cephalotaxus harringtonia (Plum yew),Plantae,Proteostasis & Translation,80S Ribosome (A-site cleft),hsa03010,"Inhibits initial elongation step of protein synthesis, rapidly depleting short-lived oncoproteins (Mcl-1, c-Myc)"\nPlitidepsin (Aplidine),Cyclic depsipeptide,Aplidium albicans (Marine tunicate),Animalia (Chordata),Proteostasis & Translation,eEF1A2 (Eukaryotic translation elongation factor 1A2),hsa03013 / hsa04010,"Targets eEF1A2 to disrupt protein folding/transport, activating Rac1/JNK oxidative apoptosis"\nGeldanamycin / Herbimycin A,Benzoquinone ansamycin,Streptomyces hygroscopicus,Bacteria,Proteostasis & Translation,HSP90 (N-terminal ATP-binding pocket),hsa04141,"Inhibits HSP90 chaperone ATPase activity, triggering ubiquitin-proteasomal degradation of client oncoproteins"\nCelastrol,Quinone methide triterpenoid,Tripterygium wilfordii (Thunder god vine),Plantae,Proteostasis & Translation,"HSP90-Cdc37 complex, 26S Proteasome, NF-kappaB",hsa04141 / hsa03050,Disrupts HSP90-Cdc37 protein-protein interaction and inhibits chymotrypsin-like proteasome activity\nBafilomycin A1,Plecomacrolide,Streptomyces griseus,Bacteria,Proteostasis & Translation,Vacuolar-type H+-ATPase (V-ATPase),hsa04140 / hsa04142,"Inhibits V-ATPase, preventing lysosomal acidification and autophagosome-lysosome fusion"\n'
 
 @st.cache_data
@@ -288,7 +274,7 @@ def parse_human_gene_catalog(raw):
         for name in names:
             if re.fullmatch(r"[A-Za-z0-9_.-]+", name):
                 lookup.setdefault(name.casefold(), set()).add(names[0])
-    lookup.update(primary)  # Primary symbols take precedence over historical aliases.
+    lookup.update(primary)
     if not lookup:
         raise ValueError("No valid human gene symbols parsed; comparison disabled")
     return lookup
@@ -297,7 +283,6 @@ def parse_human_gene_catalog(raw):
 def human_gene_lookup():
     return parse_human_gene_catalog(KEGG().list("hsa"))
 
-# Explicit name normalization only; this does not verify biological effects.
 TARGET_ALIASES = {
     "glut1": "SLC2A1", "glut2": "SLC2A2", "glut4": "SLC2A4",
     "hif-1alpha": "HIF1A", "c-myc": "MYC", "p53": "TP53",
@@ -310,13 +295,11 @@ TARGET_ALIASES = {
 def resolve_targets(text, lookup):
     import re
     rows = []
-    # Commas within parentheses are annotations, not separate targets.
     tokens = re.split(r",(?![^()]*\))", text)
     for token in tokens:
         token = token.strip()
         name = re.sub(r"\s*\([^)]*\)", "", token).strip()
         candidate = TARGET_ALIASES.get(name.casefold(), name)
-        # Family/complex names must not be collapsed to an arbitrary catalog alias.
         ambiguous = {"nf-kappab", "nf-kb", "nf-κb", "ampk", "akt", "pi3k",
                      "hsp90", "hsp70", "pfk1", "dnmts", "vegfr", "acc", "acat",
                      "sod", "hdacs", "beta-tubulin", "dna topoisomerase ii"}
@@ -327,8 +310,6 @@ def resolve_targets(text, lookup):
                      else "Unresolved: manual review required"})
     return rows
 
-# Literature audit: primary-source abstracts/publisher record checked for these five claims.
-# Support is experimental and context-specific, not clinical efficacy or direct binding.
 CURCUMIN_EVIDENCE = {
     "HK2": {"Evidence status": "Supported: cancer cell study", "Cancer/model": "HCT116 and HT29 colorectal cancer cells",
         "Finding": "Reduced HKII expression/activity and mitochondrial dissociation reported",
@@ -363,11 +344,9 @@ def annotate_evidence(compound, rows):
 
 natural_df = load_natural_products()
 natural_records = natural_df.set_index("Compound").to_dict("index")
-# Values are listed pathway associations, never compound target gene sets.
 NATURAL_PRODUCT_PATHWAYS = {
     name: row["KEGG_Pathway_ID"] for name, row in natural_records.items()
 }
-
 
 
 cancer_options = {
@@ -386,56 +365,42 @@ chemo_options = CHEMOTHERAPY_PATHWAYS
 natural_options = NATURAL_PRODUCT_PATHWAYS
 
 
-# -----------------------------------------------------
-# 4. EXAMPLE SELECTION
-# -----------------------------------------------------
-
 st.sidebar.markdown("---")
 
 st.sidebar.subheader("Load Examples")
 
 
+PATHWAY_MODE = "Pathway level: genes in the compound's KEGG pathways"
+TARGET_MODE = "Target level: reported molecular targets only"
+
+EXAMPLES = {
+    "simple": {
+        "cancer": ["Melanoma", "Colorectal cancer"],
+        "chemo": ["Platinum drug resistance"],
+        "natural": ["Curcumin"],
+        "about": "Two cancers, one drug-resistance pathway and one natural product (Curcumin). "
+                 "Shows which genes from Curcumin's KEGG pathways (glycolysis, fatty acid "
+                 "biosynthesis) also appear in each cancer pathway.",
+    },
+    "complex": {
+        "cancer": ["Melanoma", "Renal cell carcinoma", "Gastric cancer", "Colorectal cancer"],
+        "chemo": ["Platinum drug resistance", "p53 signaling pathway"],
+        "natural": ["Curcumin", "Shikonin", "Paclitaxel (Taxol)", "Camptothecin",
+                    "Rapamycin (Sirolimus)"],
+        "about": "Four cancers, two pharmaceutical pathways and five natural products from "
+                 "different mechanism groups (metabolism, cytoskeleton, DNA damage, mTOR "
+                 "signaling). Compare which cancers each compound's pathways reach.",
+    },
+}
+
+
 def set_example_state(simple=True):
-
-    if simple:
-
-        st.session_state.cancer_key = [
-            k
-            for k in cancer_options.keys()
-            if "Melanoma" in k
-        ]
-
-        st.session_state.chemo_key = [
-            k
-            for k in chemo_options.keys()
-            if "Platinum" in k
-        ]
-
-        st.session_state.natural_key = []
-
-    else:
-
-        st.session_state.cancer_key = [
-            k
-            for k in cancer_options.keys()
-            if k in [
-                "Melanoma",
-                "Renal cell carcinoma",
-                "Gastric cancer"
-            ]
-        ]
-
-        st.session_state.chemo_key = [
-            k
-            for k in chemo_options.keys()
-            if "Platinum" in k
-        ]
-
-        st.session_state.natural_key = [
-            k
-            for k in natural_options.keys()
-            if k == "Curcumin"
-        ]
+    ex = EXAMPLES["simple" if simple else "complex"]
+    st.session_state.cancer_key = [k for k in ex["cancer"] if k in cancer_options]
+    st.session_state.chemo_key = [k for k in ex["chemo"] if k in chemo_options]
+    st.session_state.natural_key = [k for k in ex["natural"] if k in natural_options]
+    st.session_state.np_mode = PATHWAY_MODE
+    st.session_state.example_about = ex["about"]
 
 
 if "cancer_key" not in st.session_state:
@@ -473,13 +438,12 @@ st.sidebar.button(
     args=(False,)
 )
 
+if st.session_state.get("example_about"):
+    st.sidebar.caption("Loaded example: " + st.session_state.example_about)
+
 
 st.sidebar.markdown("---")
 
-
-# -----------------------------------------------------
-# 5. PATHWAY SELECTION
-# -----------------------------------------------------
 
 st.sidebar.subheader("Cancer Pathways")
 
@@ -527,14 +491,8 @@ selected_pathways = (
 )
 
 
-# -----------------------------------------------------
-# 6. MAIN APP LOGIC
-# -----------------------------------------------------
-
 target_tables = {}
-PATHWAY_MODE = "Pathway level: genes in the compound's KEGG pathways"
-TARGET_MODE = "Target level: reported molecular targets only"
-np_mode = st.sidebar.radio("Natural product analysis", [PATHWAY_MODE, TARGET_MODE],
+np_mode = st.sidebar.radio("Natural product analysis", [PATHWAY_MODE, TARGET_MODE], key="np_mode",
     help="Pathway level uses the KEGG pathway IDs listed for each compound in the dataset "
          "(what Dr. Crasto's sheet provides). Target level uses only the named targets, "
          "which is narrower but closer to the compound's direct action.")
@@ -605,9 +563,6 @@ if sel_natural:
 
 if selected_pathways:
 
-    # -------------------------------------------------
-    # 6A. FETCH PATHWAY DATA
-    # -------------------------------------------------
 
     p2g = {}
 
@@ -626,10 +581,8 @@ if selected_pathways:
 
                 for pathway in dict.fromkeys(sel_cancer + sel_chemo)
             }
-            compound_pids = []
-            if np_mode == PATHWAY_MODE:
-                compound_pids = list(dict.fromkeys(
-                    pid for c in sel_natural for pid in compound_pathway_ids[c]))
+            compound_pids = list(dict.fromkeys(
+                pid for c in sel_natural for pid in compound_pathway_ids[c]))
             pid_futures = {executor.submit(get_genes_from_pathway, pid): pid
                            for pid in compound_pids}
 
@@ -666,6 +619,32 @@ if selected_pathways:
                        "An empty comparison does not establish absence of biological overlap.")
 
     if sel_natural:
+        st.header("Natural products: pathways and cancers")
+        st.caption("Each row is one KEGG pathway listed for a compound in the supplied spreadsheet. "
+                   "'Selected cancer pathways sharing genes' lists the cancer pathways you selected that "
+                   "contain at least one gene from that pathway. Shared genes indicate a possible link, "
+                   "not a demonstrated effect of the compound on that cancer.")
+        map_rows = []
+        for compound in sel_natural:
+            for pid in compound_pathway_ids[compound]:
+                genes = pid_genes.get(pid, set())
+                hits = {c: len(genes & p2g.get(c, set())) for c in sel_cancer}
+                hits = {c: n for c, n in hits.items() if n}
+                map_rows.append({
+                    "Natural product": compound,
+                    "Mechanism group": natural_records[compound]["Pathway_Category"],
+                    "KEGG pathway": pid,
+                    "Pathway name": pid_to_name.get(pid, "Not in KEGG human pathway list"),
+                    "Genes in pathway": len(genes),
+                    "Selected cancer pathways sharing genes": "; ".join(
+                        f"{c} ({n} gene{'s' if n != 1 else ''})" for c, n in sorted(hits.items(), key=lambda x: -x[1])) or "None",
+                })
+        map_df = pd.DataFrame(map_rows)
+        st.dataframe(map_df, width="stretch", hide_index=True)
+        st.download_button("Download natural product pathway map", map_df.to_csv(index=False).encode(),
+                           "natural_product_pathway_cancer_map.csv", "text/csv")
+
+    if sel_natural:
         st.header("Compound pathway genes shared with cancer pathways" if np_mode == PATHWAY_MODE
                   else "Compound targets shared with cancer pathways")
         comparison = []
@@ -691,9 +670,6 @@ if selected_pathways:
         st.download_button("Download target mapping and unresolved names", mapping_df.to_csv(index=False).encode(),
                            "compound_target_mapping.csv", "text/csv")
 
-    # -------------------------------------------------
-    # 6B. GENE MAPPING
-    # -------------------------------------------------
 
     flat_genes = [
         gene
@@ -716,10 +692,6 @@ if selected_pathways:
 
                 g2c[gene].add(cancer_name)
 
-
-    # -------------------------------------------------
-    # 6C. PATHWAY NETWORK
-    # -------------------------------------------------
 
     st.header("Compound Target and Pathway-Gene Network")
 
@@ -785,10 +757,6 @@ if selected_pathways:
     )
 
 
-    # -------------------------------------------------
-    # 6D. NETWORK EDGES
-    # -------------------------------------------------
-
     edge_x = []
     edge_y = []
 
@@ -819,13 +787,10 @@ if selected_pathways:
             color="#888",
             width=0.6
         ),
-        hoverinfo="none"
+        hoverinfo="none",
+        showlegend=False
     )
 
-
-    # -------------------------------------------------
-    # 6E. CANCER COLORS
-    # -------------------------------------------------
 
     cancer_colors = [
 
@@ -849,10 +814,6 @@ if selected_pathways:
         in enumerate(sel_cancer)
     }
 
-
-    # -------------------------------------------------
-    # 6F. PATHWAY NODE TRACES
-    # -------------------------------------------------
 
     pathway_traces = []
 
@@ -914,7 +875,9 @@ if selected_pathways:
             hovertemplate=(
                 "<b>%{text}</b>"
                 "<br>Listed pathway association: "
-                + combined_options[pathway]
+                + (", ".join(f"{pid} {pid_to_name.get(pid, '')}".strip()
+                             for pid in compound_pathway_ids[pathway])
+                   if node_type == "natural" else combined_options[pathway])
                 + "<br>Node type: "
                 + node_type.capitalize()
                 + "<extra></extra>"
@@ -928,10 +891,6 @@ if selected_pathways:
             pathway_trace
         )
 
-
-    # -------------------------------------------------
-    # 6G. GENE NODE CATEGORIES
-    # -------------------------------------------------
 
     gene_x = []
     gene_y = []
@@ -1015,7 +974,8 @@ if selected_pathways:
 
         if cancers_for_gene and any(gene in p2g.get(c, set()) for c in sel_natural):
             color = "gold"
-            category += "; also a matched reported compound target (association unverified)"
+            category += ("; also in a selected compound's KEGG pathway" if np_mode == PATHWAY_MODE
+                         else "; also a matched reported compound target (association unverified)")
         gene_color.append(color)
 
 
@@ -1051,10 +1011,6 @@ if selected_pathways:
     )
 
 
-    # -------------------------------------------------
-    # 6H. FIGURE
-    # -------------------------------------------------
-
     fig = go.Figure()
 
 
@@ -1075,7 +1031,34 @@ if selected_pathways:
     )
 
 
+    def legend_entry(name, color, symbol="circle", size=10, group="Genes"):
+        fig.add_trace(go.Scatter(
+            x=[None], y=[None], mode="markers", name=name,
+            marker=dict(size=size, color=color, symbol=symbol, line=dict(width=1, color="black")),
+            legendgroup=group, legendgrouptitle_text=group, hoverinfo="skip"))
+
+    for cancer_name, c in cancer_color_map.items():
+        legend_entry(f"{cancer_name} (cancer pathway)", c, size=14, group="Pathway nodes")
+    if sel_natural:
+        legend_entry("Natural compound", "#228B22", "square", 14, "Pathway nodes")
+    if sel_chemo:
+        legend_entry("Pharmaceutical pathway", "#0000CD", "square", 14, "Pathway nodes")
+
+    if sel_natural:
+        legend_entry("Compound gene also in a cancer pathway", "gold")
+    if total_selected_cancers > 1:
+        legend_entry("In all selected cancer pathways", "hotpink")
+    if total_selected_cancers > 2:
+        legend_entry("In several (not all) cancer pathways", "cyan")
+    for cancer_name, c in cancer_color_map.items():
+        legend_entry(f"Only in {cancer_name}", c)
+    legend_entry("Not in any selected cancer pathway", "lightgray")
+
     fig.update_layout(
+        showlegend=True,
+        legend=dict(x=1.01, y=1, xanchor="left", yanchor="top",
+                    bgcolor="rgba(255,255,255,0.9)", bordercolor="#ccc", borderwidth=1,
+                    font=dict(size=12), groupclick="toggleitem"),
 
         title=(
             "Integrated Cancer, Natural Compound, "
@@ -1097,7 +1080,7 @@ if selected_pathways:
         margin=dict(
             b=20,
             l=5,
-            r=5,
+            r=260,
             t=60
         ),
 
@@ -1118,10 +1101,6 @@ if selected_pathways:
     st.markdown("---")
 
 
-    # -------------------------------------------------
-    # 7. LEGEND
-    # -------------------------------------------------
-
     st.subheader("Legend")
 
 
@@ -1135,8 +1114,9 @@ if selected_pathways:
         identify genes specific to that cancer pathway.
 
         **Natural compounds**  
-        Green square nodes represent compounds linked only to matched reported targets.
-        Listed associated KEGG pathways are context, not expanded compound target sets.
+        Green square nodes represent natural compounds. In pathway-level mode they connect to
+        every gene in the compound's KEGG pathways (from the spreadsheet); in target-level mode
+        they connect only to the compound's matched reported targets.
 
         **Pharmaceutical pathways**  
         Blue square nodes represent pharmaceutical or chemotherapy-related pathways.
@@ -1145,7 +1125,7 @@ if selected_pathways:
         ### Gene Nodes
 
         **Gold**  
-        Matched reported compound target present in a selected cancer pathway.
+        Gene linked to a selected natural compound that is also present in a selected cancer pathway.
 
         **Pink**  
         Gene is present in **all selected cancer pathways**.
@@ -1186,10 +1166,6 @@ if selected_pathways:
 
     st.markdown("---")
 
-
-    # -------------------------------------------------
-    # 8. SHARED GENE ANALYSIS
-    # -------------------------------------------------
 
     st.header("Shared Gene Analysis")
 
@@ -1236,10 +1212,6 @@ if selected_pathways:
         ]
     )
 
-
-    # -------------------------------------------------
-    # 8A. ALL CANCER PATHWAYS
-    # -------------------------------------------------
 
     with analysis_tabs[0]:
 
@@ -1343,10 +1315,6 @@ if selected_pathways:
             )
 
 
-    # -------------------------------------------------
-    # 8B. MULTIPLE CANCER PATHWAYS
-    # -------------------------------------------------
-
     with analysis_tabs[1]:
 
         st.subheader(
@@ -1438,10 +1406,6 @@ if selected_pathways:
             )
 
 
-    # -------------------------------------------------
-    # 8C. ONE CANCER PATHWAY
-    # -------------------------------------------------
-
     with analysis_tabs[2]:
 
         st.subheader(
@@ -1529,10 +1493,6 @@ if selected_pathways:
                 unsafe_allow_html=True
             )
 
-
-    # -------------------------------------------------
-    # 9. DOWNLOAD DATA
-    # -------------------------------------------------
 
     st.markdown("---")
 
@@ -1652,10 +1612,6 @@ if selected_pathways:
             "cancer pathways are available for download."
         )
 
-
-# -----------------------------------------------------
-# 10. NO PATHWAY SELECTED
-# -----------------------------------------------------
 
 else:
 
