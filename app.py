@@ -124,6 +124,21 @@ def get_genes_from_pathway(pathway_id: str):
         raise RuntimeError(f"Cannot retrieve or parse pathway {pathway_id}: {e}") from e
 
 
+@st.cache_data(ttl=86400)
+def get_pathway_gene_links():
+    raw = KEGG().link("pathway", "hsa")
+    if not isinstance(raw, str) or not raw.strip():
+        raise RuntimeError("KEGG returned no gene-pathway links")
+    links = {}
+    for line in raw.strip().splitlines():
+        parts = line.split("\t")
+        if len(parts) != 2:
+            continue
+        gene, pid = parts
+        links.setdefault(pid.replace("path:", ""), set()).add(gene)
+    return links
+
+
 def generate_url_links(gene_name: str):
 
     return {
@@ -1619,3 +1634,206 @@ else:
         "Please select at least one pathway from "
         "the sidebar to begin."
     )
+
+
+st.markdown("---")
+st.header("Overview figures")
+st.caption("A compound \u00d7 cancer heatmap and a map of the cancer, natural product and "
+           "pharmaceutical pathways. Both use KEGG gene-pathway membership; shared genes "
+           "suggest possible links, not demonstrated effects.")
+
+if st.toggle("Build overview figures", value=False,
+             help="Downloads all KEGG human gene-pathway links once (cached for a day)."):
+    try:
+        with st.spinner("Loading KEGG gene-pathway links..."):
+            links = get_pathway_gene_links()
+    except Exception as exc:
+        st.error(f"Cannot load KEGG gene-pathway links: {exc}. Retry later.")
+        st.stop()
+
+    heat_tab, map_tab = st.tabs(["Compound \u00d7 cancer heatmap", "Pathway map"])
+
+    with heat_tab:
+        use_all_cancers = st.checkbox("Use all KEGG cancer pathways (not only the selected ones)",
+                                      value=not sel_cancer, key="heat_all_cancers")
+        cancers = list(cancer_options) if use_all_cancers or not sel_cancer else list(sel_cancer)
+        only_selected = st.checkbox("Only the selected natural products", value=False,
+                                    disabled=not sel_natural, key="heat_only_selected")
+        compounds = list(sel_natural) if only_selected and sel_natural else list(natural_records)
+        value_mode = st.radio("Cell value", ["Shared genes (count)",
+                                             "Shared genes as % of the compound's pathway genes"],
+                              horizontal=True, key="heat_value")
+        as_percent = value_mode.startswith("Shared genes as %")
+
+        compound_genes = {c: set().union(*(links.get(p, set()) for p in compound_pathway_ids[c]))
+                          for c in compounds}
+        rows = []
+        for c in compounds:
+            row = []
+            for k in cancers:
+                shared = len(compound_genes[c] & links.get(cancer_options[k], set()))
+                if as_percent:
+                    shared = round(100 * shared / len(compound_genes[c]), 1) if compound_genes[c] else 0
+                row.append(shared)
+            rows.append(row)
+        heat_df = pd.DataFrame(rows, index=compounds, columns=cancers)
+        heat_df = heat_df.loc[heat_df.sum(axis=1).sort_values(ascending=False).index]
+
+        if heat_df.empty:
+            st.info("No compounds or cancer pathways to show.")
+        else:
+            fig_h = go.Figure(go.Heatmap(
+                z=heat_df.values, x=list(heat_df.columns), y=list(heat_df.index),
+                colorscale="YlOrRd",
+                colorbar=dict(title="% of genes" if as_percent else "Shared genes"),
+                hovertemplate="<b>%{y}</b><br>%{x}<br>" +
+                              ("Shared: %{z}% of compound pathway genes" if as_percent
+                               else "Shared genes: %{z}") + "<extra></extra>"))
+            fig_h.update_layout(
+                title="Genes shared between natural product pathways and cancer pathways",
+                height=max(450, 22 * len(heat_df) + 220),
+                yaxis=dict(autorange="reversed", automargin=True),
+                xaxis=dict(tickangle=-45, automargin=True),
+                margin=dict(l=10, r=10, t=60, b=10))
+            st.plotly_chart(fig_h, width="stretch")
+            st.caption("Rows are sorted by total overlap. Large cancer pathways share more genes "
+                       "by chance, so compare within a column rather than across columns. Use the "
+                       "camera icon above the figure to save it as a PNG.")
+            st.download_button("Download heatmap values", heat_df.to_csv().encode(),
+                               "compound_cancer_heatmap.csv", "text/csv")
+
+    with map_tab:
+        np_pids = {p for c in natural_records for p in compound_pathway_ids[c]}
+        chemo_pids = set(chemo_options.values())
+        cancer_pids = set(cancer_options.values())
+        pids = sorted((np_pids | chemo_pids | cancer_pids) & set(links))
+        missing = sorted((np_pids | chemo_pids | cancer_pids) - set(links))
+
+        compounds_by_pid = {}
+        for c in natural_records:
+            for p in compound_pathway_ids[c]:
+                compounds_by_pid.setdefault(p, []).append(c)
+
+        def pathway_role(p):
+            roles = []
+            if p in cancer_pids:
+                roles.append("Cancer")
+            if p in np_pids:
+                roles.append("Natural product")
+            if p in chemo_pids:
+                roles.append("Pharmaceutical")
+            return " + ".join(roles)
+
+        role_colors = {
+            "Cancer": "#D62728",
+            "Natural product": "#228B22",
+            "Pharmaceutical": "#0000CD",
+            "Natural product + Pharmaceutical": "#17BECF",
+            "Cancer + Pharmaceutical": "#9467BD",
+            "Cancer + Natural product": "#FF7F0E",
+            "Cancer + Natural product + Pharmaceutical": "#000000",
+        }
+
+        min_jaccard = st.slider(
+            "Minimum gene overlap to draw a link (Jaccard index)", 0.02, 0.5, 0.10, 0.01,
+            key="map_min_jaccard",
+            help="Jaccard index = shared genes / genes in either pathway. Higher values show "
+                 "only strongly overlapping pathways.")
+        show_labels = st.checkbox("Show pathway names on the map", value=False, key="map_labels")
+        hide_unlinked = st.checkbox("Hide pathways with no links at this threshold", value=False,
+                                    key="map_hide_unlinked")
+
+        selected_pids = ({cancer_options[k] for k in sel_cancer}
+                         | {chemo_options[k] for k in sel_chemo}
+                         | {p for c in sel_natural for p in compound_pathway_ids[c]})
+
+        M = nx.Graph()
+        M.add_nodes_from(pids)
+        edge_rows = []
+        for i, a in enumerate(pids):
+            for b in pids[i + 1:]:
+                inter = len(links[a] & links[b])
+                if not inter:
+                    continue
+                jac = inter / len(links[a] | links[b])
+                if jac >= min_jaccard:
+                    M.add_edge(a, b, weight=jac)
+                    edge_rows.append({"Pathway A": f"{a} {pid_to_name.get(a, '')}",
+                                      "Pathway B": f"{b} {pid_to_name.get(b, '')}",
+                                      "Shared genes": inter, "Jaccard index": round(jac, 3)})
+
+        if hide_unlinked:
+            M.remove_nodes_from([p for p in list(M.nodes) if M.degree(p) == 0])
+            pids = [p for p in pids if p in M]
+
+        mpos = nx.spring_layout(M, weight="weight", k=0.35, iterations=200, seed=42)
+
+        fig_m = go.Figure()
+        for low, high, width, name in [(0, 0.2, 0.5, "Weak overlap"),
+                                       (0.2, 0.4, 1.5, "Moderate overlap"),
+                                       (0.4, 1.01, 3.0, "Strong overlap")]:
+            ex, ey = [], []
+            for a, b, d in M.edges(data=True):
+                if low <= d["weight"] < high:
+                    ex += [mpos[a][0], mpos[b][0], None]
+                    ey += [mpos[a][1], mpos[b][1], None]
+            if ex:
+                fig_m.add_trace(go.Scatter(x=ex, y=ey, mode="lines", name=name,
+                                           line=dict(color="#999", width=width),
+                                           hoverinfo="skip", legendgroup="Links",
+                                           legendgrouptitle_text="Links (shared genes)"))
+
+        for role, color in role_colors.items():
+            members = [p for p in pids if pathway_role(p) == role]
+            if not members:
+                continue
+            hover = []
+            for p in members:
+                comps = compounds_by_pid.get(p, [])
+                comp_text = ", ".join(comps[:8]) + (f" and {len(comps) - 8} more" if len(comps) > 8 else "")
+                hover.append(f"<b>{pid_to_name.get(p, p)}</b> ({p})<br>Type: {role}"
+                             f"<br>Genes: {len(links[p])}<br>Linked pathways: {M.degree(p)}"
+                             + (f"<br>Natural products: {comp_text}" if comps else ""))
+            fig_m.add_trace(go.Scatter(
+                x=[mpos[p][0] for p in members], y=[mpos[p][1] for p in members],
+                mode="markers+text" if show_labels else "markers",
+                text=[pid_to_name.get(p, p)[:28] for p in members] if show_labels else None,
+                textposition="top center", textfont=dict(size=9),
+                hovertext=hover, hoverinfo="text", name=role,
+                legendgroup="Pathways", legendgrouptitle_text="Pathway type",
+                marker=dict(
+                    size=[min(32, 7 + len(links[p]) ** 0.5) for p in members],
+                    color=color,
+                    line=dict(width=[3 if p in selected_pids else 0.8 for p in members],
+                              color="black"))))
+
+        fig_m.update_layout(
+            title="Cancer, natural product and pharmaceutical pathway map",
+            showlegend=True,
+            legend=dict(x=1.01, y=1, xanchor="left", yanchor="top",
+                        bgcolor="rgba(255,255,255,0.9)", bordercolor="#ccc", borderwidth=1),
+            xaxis=dict(showgrid=False, zeroline=False, showticklabels=False),
+            yaxis=dict(showgrid=False, zeroline=False, showticklabels=False),
+            plot_bgcolor="white", hovermode="closest", height=800,
+            margin=dict(l=5, r=260, t=60, b=20))
+        st.plotly_chart(fig_m, width="stretch")
+
+        st.write(f"{len(pids)} pathways and {M.number_of_edges()} links at Jaccard \u2265 "
+                 f"{min_jaccard:.2f}. Larger dots have more genes; thick black outlines mark "
+                 "pathways in your current sidebar selection.")
+        st.caption("Pathways close together share many genes. Position comes from the layout "
+                   "algorithm and is not a quantitative distance. This focused map covers the "
+                   "cancer, natural product and pharmaceutical pathways; the same method can "
+                   "extend to all KEGG human pathways.")
+        if missing:
+            st.caption("Not found in KEGG gene-pathway links: " + ", ".join(missing))
+
+        node_df = pd.DataFrame([{
+            "KEGG pathway": p, "Pathway name": pid_to_name.get(p, ""), "Type": pathway_role(p),
+            "Genes": len(links[p]), "Linked pathways": M.degree(p),
+            "Natural products": ", ".join(compounds_by_pid.get(p, []))} for p in pids])
+        c1, c2 = st.columns(2)
+        c1.download_button("Download map pathways", node_df.to_csv(index=False).encode(),
+                           "pathway_map_nodes.csv", "text/csv")
+        c2.download_button("Download map links", pd.DataFrame(edge_rows).to_csv(index=False).encode(),
+                           "pathway_map_links.csv", "text/csv")
