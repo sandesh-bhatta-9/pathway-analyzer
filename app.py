@@ -513,6 +513,22 @@ np_mode = st.sidebar.radio("Natural product analysis", [PATHWAY_MODE, TARGET_MOD
          "which is narrower but closer to the compound's direct action.")
 compound_pathway_ids = {c: re.findall(r"hsa\d{5}", natural_records[c]["KEGG_Pathway_ID"])
                         for c in natural_records}
+compounds_by_pid = {}
+for _c, _pids in compound_pathway_ids.items():
+    for _p in _pids:
+        compounds_by_pid.setdefault(_p, []).append(_c)
+
+
+def join_names(names, limit=3):
+    names = list(names)
+    if not names:
+        return ""
+    if len(names) > limit:
+        return ", ".join(names[:limit]) + f" and {len(names) - limit} more"
+    if len(names) == 1:
+        return names[0]
+    return ", ".join(names[:-1]) + " and " + names[-1]
+
 include_pending = np_mode == TARGET_MODE and st.sidebar.checkbox("Include mapped associations awaiting cancer-evidence review", value=False,
     help="Default comparisons use only currently reviewed cancer-cell associations. This is not clinical validation.")
 pid_to_name = {pid: name for name, pid in all_paths.items()}
@@ -555,7 +571,11 @@ if sel_natural:
                         "These studies do not establish oral treatment effectiveness or melanoma-specific activity.")
             st.write("Reported pathway category:", record["Pathway_Category"])
             for pid in re.findall(r"hsa\d{5}", record["KEGG_Pathway_ID"]):
-                st.markdown(f"Associated pathway: [{pid}](https://www.kegg.jp/pathway/{pid})")
+                others = [c for c in compounds_by_pid.get(pid, []) if c != compound]
+                st.markdown(f"Associated pathway: [{pid}](https://www.kegg.jp/pathway/{pid}) "
+                            f"{pid_to_name.get(pid, '')}"
+                            + (f" — also listed in the spreadsheet for: {', '.join(others)}" if others
+                               else " — no other natural product in the spreadsheet lists this pathway"))
             display_targets = pd.DataFrame(target_tables[compound]).drop(columns=["Eligible"])
             st.dataframe(display_targets, width="stretch")
             for evidence in target_tables[compound]:
@@ -651,6 +671,7 @@ if selected_pathways:
                     "KEGG pathway": pid,
                     "Pathway name": pid_to_name.get(pid, "Not in KEGG human pathway list"),
                     "Genes in pathway": len(genes),
+                    "All natural products listing this pathway (spreadsheet)": ", ".join(compounds_by_pid.get(pid, [])),
                     "Selected cancer pathways sharing genes": "; ".join(
                         f"{c} ({n} gene{'s' if n != 1 else ''})" for c, n in sorted(hits.items(), key=lambda x: -x[1])) or "None",
                 })
@@ -708,7 +729,7 @@ if selected_pathways:
                 g2c[gene].add(cancer_name)
 
 
-    st.header("Compound Target and Pathway-Gene Network")
+    st.header("Pathway-gene network: " + (join_names(selected_pathways, 4)))
 
     st.info(
         "The network combines KEGG pathway membership with unverified reported compound target associations. "
@@ -893,6 +914,10 @@ if selected_pathways:
                 + (", ".join(f"{pid} {pid_to_name.get(pid, '')}".strip()
                              for pid in compound_pathway_ids[pathway])
                    if node_type == "natural" else combined_options[pathway])
+                + (f"<br>Genes linked here: {len(p2g.get(pathway, set()))}")
+                + ("<br>Natural products listing this pathway: "
+                   + join_names(compounds_by_pid[combined_options[pathway]], 6)
+                   if node_type != "natural" and combined_options[pathway] in compounds_by_pid else "")
                 + "<br>Node type: "
                 + node_type.capitalize()
                 + "<extra></extra>"
@@ -919,6 +944,8 @@ if selected_pathways:
     )
 
 
+    unique_other = Counter()
+
     for gene in gene_counts:
 
         x = pos[gene][0]
@@ -938,59 +965,38 @@ if selected_pathways:
         )
 
 
-        if (
-            total_selected_cancers > 1
-            and num_cancers == total_selected_cancers
-        ):
+        other_nodes = [n for n in p2g if n not in sel_cancer and gene in p2g[n]]
+        compound_nodes = [n for n in other_nodes if n in sel_natural]
 
+        if total_selected_cancers > 1 and num_cancers == total_selected_cancers:
             color = "hotpink"
-
-            category = (
-                "Present in all selected cancer pathways"
-            )
-
-
-        elif (
-            1 < num_cancers
-            < total_selected_cancers
-        ):
-
+            category = ("Present in all selected cancer pathways: "
+                        + join_names(sel_cancer, 6))
+        elif 1 < num_cancers < total_selected_cancers:
             color = "cyan"
-
-            category = (
-                "Present in multiple selected cancer pathways"
-            )
-
-
+            category = "Present in " + join_names(sorted(cancers_for_gene), 6)
         elif num_cancers == 1:
-
-            cancer_name = list(
-                cancers_for_gene
-            )[0]
-
-            color = cancer_color_map[
-                cancer_name
-            ]
-
-            category = (
-                "Present in one selected cancer pathway: "
-                + cancer_name
-            )
-
-
+            cancer_name = next(iter(cancers_for_gene))
+            color = cancer_color_map[cancer_name]
+            category = "Unique to " + cancer_name + " (among the selected cancers)"
         else:
-
             color = "lightgray"
+            if len(other_nodes) == 1:
+                category = "Unique to " + other_nodes[0]
+            else:
+                category = "Only in " + join_names(other_nodes, 6)
+            if sel_cancer:
+                category += "; not in " + join_names(sel_cancer, 6)
 
-            category = (
-                "Not present in the selected cancer pathways"
-            )
-
-
-        if cancers_for_gene and any(gene in p2g.get(c, set()) for c in sel_natural):
+        if cancers_for_gene and compound_nodes:
             color = "gold"
-            category += ("; also in a selected compound's KEGG pathway" if np_mode == PATHWAY_MODE
-                         else "; also a matched reported compound target (association unverified)")
+            category += ("; also linked to " + join_names(compound_nodes, 6)
+                         + (" (via KEGG pathways)" if np_mode == PATHWAY_MODE
+                            else " (reported target, association unverified)"))
+        if not cancers_for_gene and len(other_nodes) == 1:
+            unique_other[other_nodes[0]] += 1
+        if other_nodes and (cancers_for_gene or len(other_nodes) > 1):
+            category += "<br>Connected to: " + join_names(sorted(set(other_nodes) | cancers_for_gene), 8)
         gene_color.append(color)
 
 
@@ -1046,6 +1052,10 @@ if selected_pathways:
     )
 
 
+    left = join_names(sel_cancer) or "No cancer pathway"
+    right = join_names(list(sel_natural) + list(sel_chemo))
+    network_title = f"{left} vs. {right}: shared genes" if right else f"{left}: pathway genes"
+
     def legend_entry(name, color, symbol="circle", size=10, group="Genes"):
         fig.add_trace(go.Scatter(
             x=[None], y=[None], mode="markers", name=name,
@@ -1059,15 +1069,21 @@ if selected_pathways:
     if sel_chemo:
         legend_entry("Pharmaceutical pathway", "#0000CD", "square", 14, "Pathway nodes")
 
+    non_cancer = [n for n in p2g if n not in sel_cancer]
     if sel_natural:
-        legend_entry("Compound gene also in a cancer pathway", "gold")
+        legend_entry(f"{join_names(sel_natural, 2)} genes also in "
+                     + (join_names(sel_cancer, 2) if sel_cancer else "a cancer"), "gold")
     if total_selected_cancers > 1:
-        legend_entry("In all selected cancer pathways", "hotpink")
+        legend_entry("In all: " + join_names(sel_cancer, 2), "hotpink")
     if total_selected_cancers > 2:
-        legend_entry("In several (not all) cancer pathways", "cyan")
+        legend_entry("In several (not all) selected cancers", "cyan")
     for cancer_name, c in cancer_color_map.items():
-        legend_entry(f"Only in {cancer_name}", c)
-    legend_entry("Not in any selected cancer pathway", "lightgray")
+        legend_entry(f"Unique to {cancer_name}", c)
+    if len(non_cancer) == 1:
+        legend_entry(f"Unique to {non_cancer[0]}", "lightgray")
+    elif non_cancer:
+        legend_entry("Not in " + (join_names(sel_cancer, 2) if sel_cancer else "any cancer")
+                     + " (only in " + join_names(non_cancer, 2) + ")", "lightgray")
 
     fig.update_layout(
         showlegend=True,
@@ -1075,10 +1091,7 @@ if selected_pathways:
                     bgcolor="rgba(255,255,255,0.9)", bordercolor="#ccc", borderwidth=1,
                     font=dict(size=12), groupclick="toggleitem"),
 
-        title=(
-            "Integrated Cancer, Natural Compound, "
-            "and Pharmaceutical Pathway-Gene Network"
-        ),
+        title=network_title,
 
         xaxis=dict(
             showgrid=False,
@@ -1116,67 +1129,56 @@ if selected_pathways:
     st.markdown("---")
 
 
-    st.subheader("Legend")
+    st.subheader("Legend for this search")
 
 
-    st.markdown(
-        """
-        ### Pathway Nodes
+    color_counts = Counter(gene_color)
 
-        **Cancer pathways**  
-        Circular nodes represent selected cancer pathways. Each cancer
-        pathway is assigned a distinct color, which is also used to
-        identify genes specific to that cancer pathway.
+    def swatch(color, square=False):
+        shape = "&#9632;" if square else "&#9679;"
+        return f'<span style="color:{color}; font-size:1.3em;">{shape}</span>'
 
-        **Natural compounds**  
-        Green square nodes represent natural compounds. In pathway-level mode they connect to
-        every gene in the compound's KEGG pathways (from the spreadsheet); in target-level mode
-        they connect only to the compound's matched reported targets.
+    lines = ["**Pathway nodes**"]
+    for cancer_name, c in cancer_color_map.items():
+        lines.append(f"- {swatch(c)} **{cancer_name}** (cancer pathway, {cancer_options[cancer_name]}): "
+                     f"{len(p2g.get(cancer_name, set()))} genes")
+    for compound in sel_natural:
+        pw = ", ".join(f"{pid_to_name.get(p, p)} ({p})" for p in compound_pathway_ids[compound])
+        lines.append(f"- {swatch('#228B22', True)} **{compound}** (natural product): "
+                     f"{len(p2g.get(compound, set()))} genes"
+                     + (f" from {pw}" if np_mode == PATHWAY_MODE else " from its matched reported targets"))
+    for chemo in sel_chemo:
+        np_list = compounds_by_pid.get(chemo_options[chemo], [])
+        lines.append(f"- {swatch('#0000CD', True)} **{chemo}** (pharmaceutical pathway, {chemo_options[chemo]}): "
+                     f"{len(p2g.get(chemo, set()))} genes"
+                     + (f"; listed in the spreadsheet for {join_names(np_list, 5)}" if np_list else ""))
 
-        **Pharmaceutical pathways**  
-        Blue square nodes represent pharmaceutical or chemotherapy-related pathways.
-
-
-        ### Gene Nodes
-
-        **Gold**  
-        Gene linked to a selected natural compound that is also present in a selected cancer pathway.
-
-        **Pink**  
-        Gene is present in **all selected cancer pathways**.
-
-        **Cyan**  
-        Gene is present in **more than one, but not all, selected cancer pathways**.
-
-        **Cancer-specific color**  
-        Gene is present in **only one selected cancer pathway**.
-        The gene color corresponds to the color assigned to that
-        cancer pathway.
-
-        **Light gray**  
-        Gene is **not present in any of the selected cancer pathways**.
-
-
-        ### Network Interpretation
-
-        **Pathway–gene edge**  
-        An edge connecting a pathway and a gene indicates that the gene
-        is associated with the corresponding pathway.
-
-        **Shared genes**  
-        Genes connected to multiple selected cancer pathways represent
-        common molecular components across those pathways.
-
-        **Cancer-specific genes**  
-        Genes connected to only one selected cancer pathway represent
-        pathway-specific gene associations within the selected analysis.
-
-        **Compound and pharmaceutical pathway connections**  
-        Compound edges indicate unverified reported target associations. Pharmaceutical edges indicate pathway membership. These connections provide a
-        visual representation of their relationships within the
-        integrated pathway-gene network.
-        """
-    )
+    lines.append("")
+    lines.append("**Gene nodes in this search**")
+    if sel_natural and color_counts["gold"]:
+        lines.append(f"- {swatch('gold')} **{color_counts['gold']} genes** linked to "
+                     f"{join_names(sel_natural, 5)} that also appear in "
+                     f"{join_names(sel_cancer, 5) or 'a selected cancer pathway'} "
+                     "(gold takes priority over the cancer colors below)")
+    if total_selected_cancers > 1:
+        lines.append(f"- {swatch('hotpink')} **{color_counts['hotpink']} genes** in all of "
+                     f"{join_names(sel_cancer, 6)}")
+    if total_selected_cancers > 2:
+        lines.append(f"- {swatch('cyan')} **{color_counts['cyan']} genes** in more than one, but not all, "
+                     "of the selected cancers")
+    for cancer_name, c in cancer_color_map.items():
+        lines.append(f"- {swatch(c)} **{color_counts[c]} genes** unique to {cancer_name}")
+    for node, n in unique_other.items():
+        lines.append(f"- {swatch('lightgray')} **{n} genes** unique to {node}")
+    shared_gray = color_counts["lightgray"] - sum(unique_other.values())
+    if shared_gray > 0:
+        lines.append(f"- {swatch('lightgray')} **{shared_gray} genes** shared only among "
+                     f"{join_names([n for n in p2g if n not in sel_cancer], 5)} (not in any selected cancer)")
+    lines.append("")
+    lines.append("Lines connect each gene to the pathways or natural products it belongs to. "
+                 "Hover over a gene to see exactly which ones. Shared genes suggest possible links, "
+                 "not demonstrated effects.")
+    st.markdown("\n".join(lines), unsafe_allow_html=True)
 
 
     st.markdown("---")
@@ -1231,8 +1233,9 @@ if selected_pathways:
     with analysis_tabs[0]:
 
         st.subheader(
-            f"Genes present in all {total_selected_cancers} "
-            f"selected cancer pathways"
+            ("Genes present in both " + join_names(sel_cancer) if total_selected_cancers == 2
+             else "Genes present in all of " + join_names(sel_cancer, 6) if total_selected_cancers > 2
+             else "Genes shared by all selected cancer pathways")
         )
 
 
@@ -1333,8 +1336,9 @@ if selected_pathways:
     with analysis_tabs[1]:
 
         st.subheader(
-            "Genes present in multiple, but not all, "
-            "selected cancer pathways"
+            ("Genes present in more than one, but not all, of " + join_names(sel_cancer, 6)
+             if total_selected_cancers > 2
+             else "Genes present in more than one, but not all, selected cancer pathways")
         )
 
 
@@ -1424,7 +1428,9 @@ if selected_pathways:
     with analysis_tabs[2]:
 
         st.subheader(
-            "Genes present in only one selected cancer pathway"
+            ("Genes unique to one of " + join_names(sel_cancer, 6) if total_selected_cancers > 1
+             else "Genes in " + sel_cancer[0] if sel_cancer
+             else "Genes unique to one selected cancer pathway")
         )
 
 
