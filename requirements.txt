@@ -1,7 +1,7 @@
-plotly 
-streamlit
-bioservices
-networkx
-matplotlib
+streamlit>=1.40
 pandas
-adjustText
+numpy
+scipy
+networkx
+plotly
+bioservices
