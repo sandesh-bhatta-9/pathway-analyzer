@@ -8,6 +8,10 @@ from bioservices import KEGG
 import concurrent.futures
 import base64
 from pathlib import Path
+import numpy as np
+from scipy.stats import hypergeom
+from scipy.cluster.hierarchy import linkage, leaves_list
+from scipy.spatial.distance import squareform
 
 
 st.set_page_config(
@@ -137,6 +141,73 @@ def get_pathway_gene_links():
         gene, pid = parts
         links.setdefault(pid.replace("path:", ""), set()).add(gene)
     return links
+
+
+@st.cache_data(ttl=86400)
+def gene_universe_size():
+    return len(set().union(*get_pathway_gene_links().values()))
+
+
+def bh_adjust(pvalues):
+    p = np.asarray(pvalues, dtype=float)
+    n = len(p)
+    if n == 0:
+        return p
+    order = np.argsort(p)
+    ranked = p[order] * n / np.arange(1, n + 1)
+    ranked = np.minimum.accumulate(ranked[::-1])[::-1]
+    adjusted = np.empty(n)
+    adjusted[order] = np.minimum(ranked, 1.0)
+    return adjusted
+
+
+def overlap_stats(set_a, set_b, universe_size):
+    k = len(set_a & set_b)
+    n = len(set_a)
+    m = len(set_b)
+    expected = n * m / universe_size if universe_size else 0.0
+    p = float(hypergeom.sf(k - 1, universe_size, m, n)) if k and n and m and universe_size else 1.0
+    return {"shared": k, "expected": expected,
+            "fold": k / expected if expected else 0.0,
+            "p": p,
+            "cosine": k / (n * m) ** 0.5 if n and m else 0.0}
+
+
+def classical_mds(dist, dims):
+    n = dist.shape[0]
+    centering = np.eye(n) - np.ones((n, n)) / n
+    b = -0.5 * centering @ (dist ** 2) @ centering
+    values, vectors = np.linalg.eigh(b)
+    order = np.argsort(values)[::-1]
+    values = np.clip(values[order], 0, None)
+    vectors = vectors[:, order]
+    coords = vectors[:, :dims] * np.sqrt(values[:dims])
+    explained = float(values[:dims].sum() / values.sum()) if values.sum() else 0.0
+    return coords, explained
+
+
+def smacof_refine(dist, init, iterations=300, tol=1e-6):
+    coords = init.copy()
+    n = len(dist)
+    previous = np.inf
+    for _ in range(iterations):
+        embedded = np.sqrt(((coords[:, None, :] - coords[None, :, :]) ** 2).sum(-1))
+        embedded[embedded == 0] = 1e-12
+        b = -dist / embedded
+        np.fill_diagonal(b, 0)
+        b[np.diag_indices(n)] = -b.sum(axis=1)
+        coords = b @ coords / n
+        current = kruskal_stress(dist, coords)
+        if previous - current < tol:
+            break
+        previous = current
+    return coords
+
+
+def kruskal_stress(dist, coords):
+    embedded = np.sqrt(((coords[:, None, :] - coords[None, :, :]) ** 2).sum(-1))
+    upper = np.triu_indices(len(dist), 1)
+    return float(np.sqrt(((dist[upper] - embedded[upper]) ** 2).sum() / (dist[upper] ** 2).sum()))
 
 
 def generate_url_links(gene_name: str):
@@ -683,12 +754,23 @@ if selected_pathways:
     if sel_natural:
         st.header("Compound pathway genes shared with cancer pathways" if np_mode == PATHWAY_MODE
                   else "Compound targets shared with cancer pathways")
+        try:
+            universe = gene_universe_size()
+        except Exception:
+            universe = None
         comparison = []
         for compound in sel_natural:
             for cancer in sel_cancer:
                 shared = sorted(p2g[compound] & p2g.get(cancer, set()))
+                stats = overlap_stats(p2g[compound], p2g.get(cancer, set()), universe) if universe else {}
                 comparison.append({"Compound": compound, "Cancer pathway": cancer,
-                    "Compound genes": len(p2g[compound]), "Shared gene count": len(shared),
+                    "Compound genes": len(p2g[compound]),
+                    "Cancer pathway genes": len(p2g.get(cancer, set())),
+                    "Shared gene count": len(shared),
+                    "Expected by chance": round(stats["expected"], 2) if stats else None,
+                    "Fold enrichment": round(stats["fold"], 2) if stats else None,
+                    "p-value": stats.get("p"),
+                    "Cosine similarity": round(stats["cosine"], 3) if stats else None,
                     "Shared genes": ", ".join(shared),
                     "Status": ("Genes from the compound's listed KEGG pathways (pathway-level, not direct targets)"
                                if np_mode == PATHWAY_MODE
@@ -697,7 +779,20 @@ if selected_pathways:
                                else "Descriptive overlap of reviewed cell-study associations; cancer contexts may differ")})
         if comparison:
             comparison_df = pd.DataFrame(comparison)
-            st.dataframe(comparison_df, width="stretch")
+            if universe:
+                comparison_df.insert(comparison_df.columns.get_loc("p-value") + 1, "Adjusted p (FDR)",
+                                     bh_adjust(comparison_df["p-value"]))
+                comparison_df.insert(comparison_df.columns.get_loc("Adjusted p (FDR)") + 1,
+                                     "Significant (FDR < 0.05)", comparison_df["Adjusted p (FDR)"] < 0.05)
+                st.caption(f"Hypergeometric test against {universe:,} KEGG-annotated human genes, with "
+                           "Benjamini\u2013Hochberg correction across the rows of this table. Fold "
+                           "enrichment = shared genes / genes expected by chance. Cosine similarity = "
+                           "shared / \u221a(compound genes \u00d7 cancer genes).")
+            else:
+                st.caption("Statistics unavailable: the KEGG gene list could not be loaded.")
+            st.dataframe(comparison_df, width="stretch", column_config={
+                "p-value": st.column_config.NumberColumn(format="%.2e"),
+                "Adjusted p (FDR)": st.column_config.NumberColumn(format="%.2e")})
             st.download_button("Download compound–cancer overlaps", comparison_df.to_csv(index=False).encode(),
                                "compound_cancer_overlaps.csv", "text/csv")
         else:
@@ -1657,7 +1752,37 @@ if st.toggle("Build overview figures", value=False,
         st.error(f"Cannot load KEGG gene-pathway links: {exc}. Retry later.")
         st.stop()
 
-    heat_tab, map_tab = st.tabs(["Compound \u00d7 cancer heatmap", "Pathway map"])
+    universe = len(set().union(*links.values()))
+    np_pids = {p for c in natural_records for p in compound_pathway_ids[c]}
+    chemo_pids = set(chemo_options.values())
+    cancer_pids = set(cancer_options.values())
+    role_colors = {
+        "Cancer": "#D62728",
+        "Natural product": "#228B22",
+        "Pharmaceutical": "#0000CD",
+        "Natural product + Pharmaceutical": "#17BECF",
+        "Cancer + Pharmaceutical": "#9467BD",
+        "Cancer + Natural product": "#FF7F0E",
+        "Cancer + Natural product + Pharmaceutical": "#000000",
+    }
+
+    def role_of(p):
+        roles = []
+        if p in cancer_pids:
+            roles.append("Cancer")
+        if p in np_pids:
+            roles.append("Natural product")
+        if p in chemo_pids:
+            roles.append("Pharmaceutical")
+        return " + ".join(roles)
+
+    chosen_pids = ({cancer_options[k] for k in sel_cancer}
+                   | {chemo_options[k] for k in sel_chemo}
+                   | {p for c in sel_natural for p in compound_pathway_ids[c]})
+
+    heat_tab, sim_tab, map_tab = st.tabs(["Compound \u00d7 cancer heatmap",
+                                          "Similarity map (cosine + MDS)",
+                                          "Pathway network map"])
 
     with heat_tab:
         use_all_cancers = st.checkbox("Use all KEGG cancer pathways (not only the selected ones)",
@@ -1666,47 +1791,194 @@ if st.toggle("Build overview figures", value=False,
         only_selected = st.checkbox("Only the selected natural products", value=False,
                                     disabled=not sel_natural, key="heat_only_selected")
         compounds = list(sel_natural) if only_selected and sel_natural else list(natural_records)
-        value_mode = st.radio("Cell value", ["Shared genes (count)",
-                                             "Shared genes as % of the compound's pathway genes"],
-                              horizontal=True, key="heat_value")
-        as_percent = value_mode.startswith("Shared genes as %")
+        value_options = {
+            "Fold enrichment": ("fold", "Fold enrichment"),
+            "-log10 adjusted p-value": ("neglog", "-log10 FDR"),
+            "Cosine similarity": ("cosine", "Cosine"),
+            "Shared genes (count)": ("shared", "Shared genes"),
+            "Shared genes as % of the compound's pathway genes": ("percent", "% of genes"),
+        }
+        value_mode = st.radio("Cell value", list(value_options), horizontal=True, key="heat_value")
+        value_key, value_label = value_options[value_mode]
 
         compound_genes = {c: set().union(*(links.get(p, set()) for p in compound_pathway_ids[c]))
                           for c in compounds}
-        rows = []
+        stat_rows = []
         for c in compounds:
-            row = []
             for k in cancers:
-                shared = len(compound_genes[c] & links.get(cancer_options[k], set()))
-                if as_percent:
-                    shared = round(100 * shared / len(compound_genes[c]), 1) if compound_genes[c] else 0
-                row.append(shared)
-            rows.append(row)
-        heat_df = pd.DataFrame(rows, index=compounds, columns=cancers)
-        heat_df = heat_df.loc[heat_df.sum(axis=1).sort_values(ascending=False).index]
+                cancer_genes = links.get(cancer_options[k], set())
+                st_ = overlap_stats(compound_genes[c], cancer_genes, universe)
+                stat_rows.append({
+                    "Compound": c, "Cancer pathway": k,
+                    "Compound genes": len(compound_genes[c]), "Cancer pathway genes": len(cancer_genes),
+                    "Shared genes": st_["shared"], "Expected by chance": round(st_["expected"], 2),
+                    "Fold enrichment": round(st_["fold"], 2), "p-value": st_["p"],
+                    "Cosine similarity": round(st_["cosine"], 3),
+                    "percent": round(100 * st_["shared"] / len(compound_genes[c]), 1) if compound_genes[c] else 0.0,
+                })
+        stats_df = pd.DataFrame(stat_rows)
 
-        if heat_df.empty:
+        if stats_df.empty:
             st.info("No compounds or cancer pathways to show.")
         else:
+            stats_df["Adjusted p (FDR)"] = bh_adjust(stats_df["p-value"])
+            stats_df["Significant (FDR < 0.05)"] = stats_df["Adjusted p (FDR)"] < 0.05
+            stats_df["neglog"] = -np.log10(stats_df["Adjusted p (FDR)"].clip(lower=1e-300))
+            column_for = {"fold": "Fold enrichment", "cosine": "Cosine similarity",
+                          "shared": "Shared genes", "percent": "percent", "neglog": "neglog"}
+            heat_df = stats_df.pivot(index="Compound", columns="Cancer pathway",
+                                     values=column_for[value_key]).reindex(columns=cancers)
+            sig_df = stats_df.pivot(index="Compound", columns="Cancer pathway",
+                                    values="Significant (FDR < 0.05)").reindex(columns=cancers)
+            order = (stats_df.groupby("Compound")["neglog"].sum().sort_values(ascending=False).index)
+            heat_df = heat_df.loc[order]
+            sig_df = sig_df.loc[order]
+            star_text = np.where(sig_df.values, "\u2605", "")
+
             fig_h = go.Figure(go.Heatmap(
                 z=heat_df.values, x=list(heat_df.columns), y=list(heat_df.index),
-                colorscale="YlOrRd",
-                colorbar=dict(title="% of genes" if as_percent else "Shared genes"),
-                hovertemplate="<b>%{y}</b><br>%{x}<br>" +
-                              ("Shared: %{z}% of compound pathway genes" if as_percent
-                               else "Shared genes: %{z}") + "<extra></extra>"))
+                text=star_text, texttemplate="%{text}", textfont=dict(size=11, color="black"),
+                colorscale="YlOrRd", colorbar=dict(title=value_label),
+                hovertemplate="<b>%{y}</b><br>%{x}<br>" + value_label + ": %{z:.3g}<extra></extra>"))
             fig_h.update_layout(
-                title="Genes shared between natural product pathways and cancer pathways",
+                title=f"Natural product pathways vs. cancer pathways: {value_mode.lower()} "
+                      "(\u2605 = FDR < 0.05)",
                 height=max(450, 22 * len(heat_df) + 220),
                 yaxis=dict(autorange="reversed", automargin=True),
                 xaxis=dict(tickangle=-45, automargin=True),
                 margin=dict(l=10, r=10, t=60, b=10))
             st.plotly_chart(fig_h, width="stretch")
-            st.caption("Rows are sorted by total overlap. Large cancer pathways share more genes "
-                       "by chance, so compare within a column rather than across columns. Use the "
-                       "camera icon above the figure to save it as a PNG.")
-            st.download_button("Download heatmap values", heat_df.to_csv().encode(),
+            n_sig = int(stats_df["Significant (FDR < 0.05)"].sum())
+            st.write(f"{n_sig} of {len(stats_df)} compound\u2013cancer pairs are significant at FDR < 0.05 "
+                     f"(hypergeometric test against {universe:,} KEGG-annotated human genes, "
+                     "Benjamini\u2013Hochberg correction across all cells shown).")
+            st.caption("Rows are sorted by overall significance. Use the camera icon above the figure "
+                       "to save it as a PNG.")
+            table = (stats_df.drop(columns=["percent", "neglog"])
+                     .sort_values(["Adjusted p (FDR)", "Fold enrichment"], ascending=[True, False]))
+            with st.expander("Statistics table for every compound\u2013cancer pair"):
+                st.dataframe(table, width="stretch", hide_index=True, column_config={
+                    "p-value": st.column_config.NumberColumn(format="%.2e"),
+                    "Adjusted p (FDR)": st.column_config.NumberColumn(format="%.2e")})
+            c1, c2 = st.columns(2)
+            c1.download_button("Download heatmap values", heat_df.to_csv().encode(),
                                "compound_cancer_heatmap.csv", "text/csv")
+            c2.download_button("Download enrichment statistics", table.to_csv(index=False).encode(),
+                               "compound_cancer_enrichment.csv", "text/csv")
+
+    with sim_tab:
+        sim_pids = sorted((np_pids | chemo_pids | cancer_pids) & set(links))
+        n_sim = len(sim_pids)
+        if n_sim < 3:
+            st.info("Not enough pathways to build the similarity map.")
+        else:
+            sizes = np.array([len(links[p]) for p in sim_pids], dtype=float)
+            inter = np.zeros((n_sim, n_sim))
+            for i in range(n_sim):
+                for j in range(i, n_sim):
+                    inter[i, j] = inter[j, i] = len(links[sim_pids[i]] & links[sim_pids[j]])
+            cosine = inter / np.sqrt(np.outer(sizes, sizes))
+            np.fill_diagonal(cosine, 1.0)
+            dist = np.sqrt(np.clip(2 * (1 - cosine), 0, None))
+
+            col_a, col_b = st.columns(2)
+            dims = 3 if col_a.radio("View", ["2D", "3D"], horizontal=True, key="sim_dims") == "3D" else 2
+            sim_labels = col_b.checkbox("Show pathway names", value=False, key="sim_labels")
+            start_coords, explained = classical_mds(dist, dims)
+            classical_stress = kruskal_stress(dist, start_coords)
+            coords = smacof_refine(dist, start_coords)
+            stress = kruskal_stress(dist, coords)
+
+            hover = []
+            for i, p in enumerate(sim_pids):
+                nearest = [j for j in np.argsort(-cosine[i]) if j != i][:3]
+                near_text = "<br>".join(f"&nbsp;&nbsp;{pid_to_name.get(sim_pids[j], sim_pids[j])}: "
+                                        f"{cosine[i, j]:.2f}" for j in nearest)
+                comps = compounds_by_pid.get(p, [])
+                hover.append(f"<b>{pid_to_name.get(p, p)}</b> ({p})<br>Type: {role_of(p)}"
+                             f"<br>Genes: {len(links[p])}<br>Most similar (cosine):<br>{near_text}"
+                             + (f"<br>Natural products: {join_names(comps, 6)}" if comps else ""))
+
+            fig_s = go.Figure()
+            for role, color in role_colors.items():
+                idx = [i for i, p in enumerate(sim_pids) if role_of(p) == role]
+                if not idx:
+                    continue
+                marker = dict(size=[min(30, 7 + sizes[i] ** 0.5) for i in idx], color=color,
+                              line=dict(width=[3 if sim_pids[i] in chosen_pids else 0.8 for i in idx],
+                                        color="black"))
+                common = dict(name=role, mode="markers+text" if sim_labels else "markers",
+                              text=[pid_to_name.get(sim_pids[i], sim_pids[i])[:28] for i in idx]
+                              if sim_labels else None,
+                              textposition="top center", textfont=dict(size=9),
+                              hovertext=[hover[i] for i in idx], hoverinfo="text")
+                if dims == 3:
+                    marker["size"] = [s_ * 0.6 for s_ in marker["size"]]
+                    marker["line"] = dict(width=1, color="black")
+                    fig_s.add_trace(go.Scatter3d(x=coords[idx, 0], y=coords[idx, 1], z=coords[idx, 2],
+                                                 marker=marker, **common))
+                else:
+                    fig_s.add_trace(go.Scatter(x=coords[idx, 0], y=coords[idx, 1], marker=marker, **common))
+
+            axis = dict(showgrid=True, gridcolor="#eee", zeroline=False, showticklabels=False,
+                        title="")
+            fig_s.update_layout(
+                title="Pathway similarity map: distance reflects cosine similarity of gene sets",
+                legend=dict(title="Pathway type", x=1.01, y=1, xanchor="left", yanchor="top",
+                            bgcolor="rgba(255,255,255,0.9)", bordercolor="#ccc", borderwidth=1),
+                plot_bgcolor="white", hovermode="closest", height=800,
+                margin=dict(l=5, r=260, t=60, b=20))
+            if dims == 3:
+                fig_s.update_layout(scene=dict(xaxis=axis, yaxis=axis, zaxis=axis))
+            else:
+                fig_s.update_layout(xaxis=axis, yaxis=dict(**axis, scaleanchor="x", scaleratio=1))
+            st.plotly_chart(fig_s, width="stretch")
+
+            quality = ("good" if stress < 0.1 else "fair" if stress < 0.2 else "approximate")
+            st.write(f"{n_sim} pathways. Each pathway is a 0/1 vector over {universe:,} genes; "
+                     "distance = \u221a(2(1 \u2212 cosine)), placed by metric multidimensional "
+                     f"scaling (SMACOF, started from classical MDS). Kruskal stress in {dims}D = "
+                     f"{stress:.2f} ({quality} fit; classical MDS alone: {classical_stress:.2f}). "
+                     "Thick outlines mark pathways in your current selection.")
+            st.caption("Closer pathways share more genes relative to their sizes. Most pathways share "
+                       "few genes, so a flat map cannot show every distance exactly; the stress value "
+                       "reports how much distortion there is, and the 3D view keeps more of it.")
+
+            names = [f"{pid_to_name.get(p, p)} ({p})" for p in sim_pids]
+            leaf_order = leaves_list(linkage(squareform(dist, checks=False), method="average"))
+            ordered = [names[i] for i in leaf_order]
+            with st.expander("Cosine similarity matrix (clustered)"):
+                fig_c = go.Figure(go.Heatmap(
+                    z=cosine[np.ix_(leaf_order, leaf_order)], x=ordered, y=ordered,
+                    colorscale="Blues", zmin=0, zmax=1, colorbar=dict(title="Cosine"),
+                    hovertemplate="%{y}<br>%{x}<br>Cosine: %{z:.3f}<extra></extra>"))
+                fig_c.update_layout(height=max(600, 11 * n_sim + 250),
+                                    xaxis=dict(showticklabels=False),
+                                    yaxis=dict(autorange="reversed", tickfont=dict(size=8),
+                                               automargin=True),
+                                    margin=dict(l=10, r=10, t=30, b=10))
+                st.plotly_chart(fig_c, width="stretch")
+                st.caption("Rows and columns are ordered by hierarchical clustering (average linkage), "
+                           "so similar pathways sit next to each other.")
+
+            pair_rows = [{"Pathway A": names[i], "Pathway B": names[j],
+                          "Type A": role_of(sim_pids[i]), "Type B": role_of(sim_pids[j]),
+                          "Shared genes": int(inter[i, j]),
+                          "Cosine similarity": round(float(cosine[i, j]), 3)}
+                         for i in range(n_sim) for j in range(i + 1, n_sim) if inter[i, j]]
+            pairs_df = pd.DataFrame(pair_rows).sort_values("Cosine similarity", ascending=False)
+            st.subheader("Most similar pathway pairs")
+            st.dataframe(pairs_df.head(25), width="stretch", hide_index=True)
+            m1, m2, m3 = st.columns(3)
+            m1.download_button("Download all pathway pairs", pairs_df.to_csv(index=False).encode(),
+                               "pathway_cosine_pairs.csv", "text/csv")
+            m2.download_button("Download cosine matrix",
+                               pd.DataFrame(cosine, index=names, columns=names).to_csv().encode(),
+                               "pathway_cosine_matrix.csv", "text/csv")
+            m3.download_button("Download map coordinates",
+                               pd.DataFrame(coords, index=names,
+                                            columns=[f"MDS{d + 1}" for d in range(dims)]).to_csv().encode(),
+                               "pathway_mds_coordinates.csv", "text/csv")
 
     with map_tab:
         np_pids = {p for c in natural_records for p in compound_pathway_ids[c]}
@@ -1843,3 +2115,19 @@ if st.toggle("Build overview figures", value=False,
                            "pathway_map_nodes.csv", "text/csv")
         c2.download_button("Download map links", pd.DataFrame(edge_rows).to_csv(index=False).encode(),
                            "pathway_map_links.csv", "text/csv")
+
+    with st.expander("Methods text for the paper"):
+        st.markdown(
+            "Each KEGG human pathway was represented by its set of member genes, retrieved from the "
+            "KEGG REST API. For each natural product, genes from all KEGG pathways listed for it in "
+            "the curated dataset were pooled. The significance of the overlap between a natural "
+            "product's genes and each cancer pathway was assessed with a one-sided hypergeometric "
+            f"test, using all {universe:,} KEGG-annotated human genes as the background, and p-values "
+            "were adjusted for multiple testing with the Benjamini\u2013Hochberg procedure (FDR < 0.05 "
+            "considered significant). Fold enrichment was calculated as the observed number of shared "
+            "genes divided by the number expected by chance. To compare pathways independently of "
+            "their size, each pathway was represented as a binary gene vector and pairwise cosine "
+            "similarity was computed. Cosine similarities were converted to Euclidean distances, "
+            "d = \u221a(2(1 \u2212 cos)), and pathways were embedded in two or three dimensions with "
+            "metric multidimensional scaling (SMACOF, initialized with classical MDS); embedding "
+            "quality is reported as Kruskal stress-1.")
